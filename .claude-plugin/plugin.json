@@ -1,0 +1,10 @@
+{
+  "name": "prompt-master",
+  "version": "0.4.0",
+  "description": "Improves a rough prompt before you send it: asks up to 3 quick questions, then rewrites it as Role, Task, Context, Format and Quality check. Never sends anything.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "elanzaborenko-eng"
+  }
+}
