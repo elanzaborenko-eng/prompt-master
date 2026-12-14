@@ -113,7 +113,7 @@ const parseRewrite = (text: string): { better: string; note: string } => {
     if (end > 0) {
       head = lines.slice(0, end).join('\n')
       better = lines.slice(sep >= 0 ? end + 1 : end).join('\n')
-    }
+    } else better = '' // notes only, no prompt: shown as an error with Try again
   }
   const changes = head
     .split('\n')

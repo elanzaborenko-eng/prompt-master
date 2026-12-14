@@ -13,6 +13,8 @@ It never sends anything. "Use this" only puts the prompt in your box; you press 
 
 **In a brand-new chat:** the desktop app doesn't start a chat until its first message, so the button can't show yet. Send `/prompt-master <your rough idea>` as the first message instead. It's display-only: nothing goes to Claude, and the flow opens above the box.
 
+**Before any chat exists:** there's also a Prompt Master Mac app (a Claude artifact you install from the Claude desktop app). Press Option+Shift+P anywhere, type your idea, answer the questions, and copy the prompt into a new chat.
+
 ## Install
 
 At the prompt of a Claude Code terminal session:
