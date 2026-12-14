@@ -5,11 +5,13 @@ A Claude Code mod that improves your rough prompt before you send it.
 Click **✦ Prompt Master** (just above the message box, or beside it) or type `/prompt-master <your rough prompt>`. It:
 
 1. **Reads** your rough prompt and the recent chat, so it knows what "it", "him" or "that text" means.
-2. **Asks** up to 3 short questions, one at a time, as buttons, only about what's truly missing: who it's for, what a great result looks like, and the format and length. There's always a Skip button and a box to type your own answer. If the prompt and chat already cover it, it asks nothing.
-3. **Rewrites** it as Role, Task, Context, Format and Quality check, keeping your words where they work. It never invents facts; anything still unknown shows as `[fill this in: ...]`.
-4. **Shows** the better prompt above your original with a one-line note on what changed, and three buttons: **Use this**, **Edit** and **Keep mine**.
+2. **Asks** short questions, one at a time, as buttons, only about what's truly missing: why you want it, who it's for, what a great result looks like, what must be in or left out, the format and length, and how Claude should work. There's no fixed limit: a small request may get none, a big one as many as it needs. Each question says why it helps, and there's always a Skip button and a box to type your own answer.
+3. **Rewrites** it as a complete expert prompt (Role, Goal, Task, Steps for bigger jobs, Context, Requirements, Format, Quality check), keeping your words where they work. It never invents facts; anything still unknown shows as `[fill this in: ...]`.
+4. **Shows** the better prompt above your original with a short "What I improved" list, and three buttons: **Use this**, **Edit** and **Keep mine**.
 
 It never sends anything. "Use this" only puts the prompt in your box; you press send yourself.
+
+**In a brand-new chat:** the desktop app doesn't start a chat until its first message, so the button can't show yet. Send `/prompt-master <your rough idea>` as the first message instead. It's display-only: nothing goes to Claude, and the flow opens above the box.
 
 ## Install
 
@@ -31,7 +33,7 @@ Answer `y` to add the marketplace, then pick the user scope. New sessions show t
 
 ## Notes
 
-- It makes two small model calls per use (a fast model for the questions, a mid-size one for the rewrite), counted toward your own Claude usage.
+- Each use makes two model calls (Sonnet picks the questions, Opus with thinking writes the prompt), counted toward your own Claude usage. A rewrite can take up to a minute.
 - Run the tests with `claude plugin test .`.
 
 ## License

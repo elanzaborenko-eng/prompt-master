@@ -21,39 +21,57 @@ const flow = atom({ plugin: 'prompt-master', key: 'flow' } as const, IDLE, { sha
 const chipSeen = atom({ plugin: 'prompt-master', key: 'chipSeen' } as const, false)
 const hasDraft = atom({ plugin: 'prompt-master', key: 'hasDraft' } as const, false)
 
-const ASK_MODEL = 'haiku'
-const WRITE_MODEL = 'sonnet'
+const ASK_MODEL = 'sonnet'
+const WRITE_MODEL = 'opus'
+// shortcut: 25 only stops a runaway reply from flooding the band; the model decides the real count.
+const MAX_QUESTIONS = 25
 
-const ASK_SYSTEM = `You help a person improve a rough prompt they are about to send to Claude, in the middle of an ongoing chat.
-You get RECENT CHAT (what the person and Claude already talked about) and the ROUGH PROMPT.
+const ASK_SYSTEM = `You help a person turn a rough prompt into an excellent prompt for Claude. Right now your only job is to pick the few questions whose answers would make the final prompt much better.
+You get RECENT CHAT (what the person and Claude already talked about; it may be empty at the start of a chat) and the ROUGH PROMPT.
 Step 1: Work out what they are really trying to get done. Read the rough prompt IN LIGHT OF THE CHAT: words like "it", "that", "the text", "him", "the site", "do the same" usually point at something already discussed. Resolve them from the chat.
-Step 2: For each of these three topics, decide if it is already known from the rough prompt OR the chat, or can be safely assumed from them:
-1. audience: who it is for, or where they will use it
-2. success: what a great result looks like (an example, a tone, a goal)
-3. format: what format and length they want
-Only ask about a topic that is truly unknown AND would change the result a lot. If the chat already settles it, do NOT ask. Simple, clear requests (e.g. "send me a text on iMessage" when the chat already says what the text is about) need no questions at all.
-Questions must be about THIS prompt's actual subject, naming it (e.g. "Who is the launch email for?", not "Who is this for?"). Never generic. Never ask something the chat already answers. At most 3, in the order above.
-Each question is short and plain (under 12 words). Give 3 answer options that are realistic for this exact prompt and chat (under 6 words each), most likely first.
+Step 2: Go through these topics. For each, decide if it is already known from the rough prompt OR the chat, or can be safely assumed from them:
+1. goal: why they want it, what it is for, what happens next with the result
+2. audience: who it is for, or where it will be used
+3. success: what a great result looks like (an example, a reference, a tone, a standard to beat)
+4. must-haves and limits: details, facts or material that must be included, and anything to avoid
+5. format: format, length and level of detail
+6. approach: anything about how Claude should work (research first, give options, ask before acting, depth)
+Ask about a topic only if it is truly unknown AND the answer would clearly change the result. If the chat already settles it, do NOT ask. A short, simple, clear request needs 0 or 1 questions; a big or vague one (a business plan, a website, an app, a campaign, an important message) deserves as many questions as it takes to make the prompt excellent. There is no fixed limit: ask every question whose answer would clearly improve the result, and none that would not.
+Questions must be about THIS prompt's actual subject, naming it (e.g. "Who is the launch email for?", not "Who is this for?"). Never generic. Never ask something the chat already answers. Most important first.
+Each question is short and plain (under 14 words). Give 3 answer options that are realistic for this exact prompt and chat (under 7 words each), most likely first. Add "why": under 12 words, how the answer will improve the prompt.
 Reply with JSON only, no other text:
-{"goal":"<one line: what they want, with chat references resolved>","known":"<one line: what the chat already tells us>","questions":[{"question":"...","options":["...","...","..."]}]}`
+{"goal":"<one line: what they want, with chat references resolved>","known":"<one line: what the chat already tells us>","questions":[{"question":"...","why":"...","options":["...","...","..."]}]}`
 
-const WRITE_SYSTEM = `You rewrite a person's rough prompt into a better prompt for Claude. You do NOT answer the prompt.
-The prompt will be sent into an ongoing chat. You get RECENT CHAT, the ROUGH PROMPT and the person's ANSWERS.
-Use the chat to resolve what the rough prompt refers to ("it", "that", "the text", names, projects, apps) and put the relevant details from the chat into Context, so the prompt stands on its own. Only use details that are actually in the chat, the prompt or the answers.
-Use exactly this structure, each label on its own line followed by its text:
-Role: who Claude should act as for this task
-Task: exactly what to do, in one or two clear sentences
-Context: who it is for, the details that matter (from the chat too), and the person's answers
-Format: length, structure (list, table, steps or paragraphs) and tone
-Quality check: what Claude should double-check before answering
+const WRITE_SYSTEM = `You are an expert prompt engineer. You rewrite a person's rough prompt into an excellent, ready-to-send prompt for Claude. You do NOT answer or carry out the prompt.
+The prompt will be sent into a chat (possibly a brand-new one). You get RECENT CHAT, the ROUGH PROMPT and the person's ANSWERS to a few questions.
+Use the chat to resolve what the rough prompt refers to ("it", "that", "the text", names, projects, apps) and put the relevant details into Context, so the prompt stands on its own. Only use details that are actually in the chat, the prompt or the answers.
+What makes a prompt excellent, apply all of it:
+- A specific expert role that fits the task.
+- The goal and the WHY behind it, so Claude can make good judgment calls.
+- A clear, concrete task; for multi-part work, numbered steps in a sensible order.
+- Every useful detail from the prompt, chat and answers, stated precisely (names, numbers, links, examples, tone).
+- Explicit requirements: what must be included, what to avoid, limits.
+- A precise output format: structure, length, tone, and what to deliver first.
+- Clear success criteria and a quality check Claude runs before answering.
+- If the task truly cannot start without information nobody has given, tell Claude to ask about it first rather than guess.
+Use exactly this structure, each label on its own line followed by its text (Steps may be a numbered list on the lines below its label; leave Steps out for simple tasks):
+Role: who Claude should act as
+Goal: what the person wants to achieve and why
+Task: exactly what to do
+Steps: numbered steps, only for multi-part work
+Context: who it is for and every detail that matters, from the chat and answers too
+Requirements: must include, must avoid, limits
+Format: structure, length, tone
+Quality check: what Claude must verify before answering
 Rules:
 - Keep the person's meaning, and keep their own words where they already work.
-- Never invent facts about the person, their business, their products, their numbers, names or dates. Facts from the chat are fine; made-up ones are not.
-- If something important is still unknown after reading the chat, write it as [fill this in: ...] so they can see it.
-- Write it addressed to Claude ("You are...", "Write..."), plain and specific, no fluff.
-- Keep it as short as it can be while still complete.
+- Never invent facts about the person, their business, their products, their numbers, names or dates. Facts from the chat or answers are fine; made-up ones are not.
+- If a detail only the person can supply is still unknown (a name, a number, a link), write it as [fill this in: ...] so they can fill it in before sending. Don't also tell Claude to ask about the same detail.
+- Address Claude directly ("You are...", "Write..."). Plain, specific, no fluff, no filler adjectives. Thorough beats short, but every line must earn its place.
 Reply in exactly this form and nothing else:
-NOTE: <one line, under 25 words, saying what you changed and why>
+CHANGES:
+- <what you improved and why, under 20 words>
+- <2 to 4 lines like this>
 ---
 <the improved prompt>`
 
@@ -67,9 +85,10 @@ const parseQuestions = (text: string): PmQuestion[] => {
     return data.questions
       .filter((one): one is { question: string; options?: unknown } =>
         typeof one === 'object' && one !== null && typeof (one as { question?: unknown }).question === 'string')
-      .slice(0, 3)
+      .slice(0, MAX_QUESTIONS)
       .map(one => ({
         question: one.question.trim(),
+        why: typeof (one as { why?: unknown }).why === 'string' ? String((one as { why?: unknown }).why).trim() : '',
         options: Array.isArray(one.options)
           ? one.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '').slice(0, 3)
           : [],
@@ -79,17 +98,33 @@ const parseQuestions = (text: string): PmQuestion[] => {
   }
 }
 
+const LABELS = /^(Role|Goal|Task|Steps|Context|Requirements|Format|Quality check)\s*:\s*(.*)$/i
+
 const parseRewrite = (text: string): { better: string; note: string } => {
-  const cleaned = text.trim()
-  const match = cleaned.match(/^NOTE:\s*(.*)$/m)
-  const note = match?.[1] ? match[1].trim() : 'Restructured into Role, Task, Context, Format and Quality check.'
-  const split = cleaned.indexOf('\n---')
-  let better = split >= 0 ? cleaned.slice(split + 4) : cleaned.replace(/^NOTE:.*$/m, '')
+  const cleaned = text.replace(/^\s*```[a-z]*\n?|\n?```\s*$/g, '').trim()
+  let head = ''
+  let better = cleaned
+  // Only a CHANGES/NOTE header opens a notes block; a bare "---" in the prompt is kept.
+  if (/^(CHANGES|NOTE)\s*:/i.test(cleaned)) {
+    const lines = cleaned.split('\n')
+    const sep = lines.findIndex(line => line.trim() === '---')
+    // No separator: the notes end where the first labeled section starts.
+    const end = sep >= 0 ? sep : lines.findIndex(line => LABELS.test(line.replace(/^\*\*|\*\*/g, '')))
+    if (end > 0) {
+      head = lines.slice(0, end).join('\n')
+      better = lines.slice(sep >= 0 ? end + 1 : end).join('\n')
+    }
+  }
+  const changes = head
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '' && !/^(CHANGES|NOTE)\s*:?\s*$/i.test(line))
+    .map(line => line.replace(/^(CHANGES:\s*|NOTE:\s*|[-*•]\s*)/i, ''))
+    .filter(line => line !== '')
+  const note = changes.length > 0 ? changes.map(line => `• ${line}`).join('\n') : '• Restructured into a complete, clear prompt.'
   better = better.replace(/^\s*```[a-z]*\n?|\n?```\s*$/g, '').trim()
   return { better, note }
 }
-
-const LABELS = /^(Role|Task|Context|Format|Quality check)\s*:\s*(.*)$/i
 
 // Splits the better prompt into its labeled parts so each gets its own block.
 const splitSections = (text: string): { label: string; text: string }[] => {
@@ -162,9 +197,9 @@ async function write($: EngineInterface, mine: number) {
     model: WRITE_MODEL,
     system: WRITE_SYSTEM,
     prompt: `${chatBlock()}\n\nROUGH PROMPT:\n${f.original}\n\nANSWERS TO QUESTIONS (a skipped question means: leave it open, use [fill this in: ...] only if it really matters):\n${answersBlock(f.answers)}`,
-    maxTokens: 2000,
-    effort: 'low',
-    timeoutMs: 60000,
+    maxTokens: 8000,
+    thinking: true,
+    timeoutMs: 150000,
   })
   if (mine !== live.run) return
   if (!reply.isAnswered) {
@@ -195,9 +230,9 @@ async function start($: EngineInterface, original: string) {
     model: ASK_MODEL,
     system: ASK_SYSTEM,
     prompt: `${chatBlock()}\n\nROUGH PROMPT:\n${text}`,
-    maxTokens: 800,
-    effort: 'medium',
-    timeoutMs: 20000,
+    maxTokens: 4000,
+    effort: 'low',
+    timeoutMs: 60000,
   })
   if (mine !== live.run) return
   const questions = reply.isAnswered ? parseQuestions(reply.text) : []
@@ -241,7 +276,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'prompt-master',
-      description: 'Improve your prompt before you send it (never sends anything)',
+      description: 'Improve your prompt before you send it (never sends anything; works as the first message of a new chat)',
       argumentHint: '<your rough prompt>',
       immediate: true,
     })
@@ -258,7 +293,7 @@ export const register: Register = on => {
       }
     }
     void start($, source)
-    return { text: '✦ Prompt Master is improving your prompt. Look just above the prompt box.', isTextDisplayOnly: true }
+    return { text: '✦ Prompt Master is improving your prompt (nothing was sent to Claude). Look just above the prompt box.', isTextDisplayOnly: true }
   })
 
   on('prompt.change', async ($, e, next) => {
@@ -330,7 +365,7 @@ export const register: Register = on => {
             <Text color="magenta" bold>
               ✦ Prompt Master
             </Text>
-            <Text dimColor>{f.phase === 'thinking' ? '   reading your prompt and the chat…' : '   writing a better prompt…'}</Text>
+            <Text dimColor>{f.phase === 'thinking' ? '   reading your prompt and the chat…' : '   writing a much better prompt (this can take up to a minute)…'}</Text>
           </Text>
           {close}
         </Box>,
@@ -357,6 +392,7 @@ export const register: Register = on => {
         <Box flexDirection="column" gap={1}>
           {header(`question ${f.step + 1} of ${f.questions.length}`)}
           <Text bold>{q.question}</Text>
+          {q.why ? <Text dimColor>{`Why it helps: ${q.why}`}</Text> : null}
           <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
             {q.options.map((option, i) => (
               <Button key={`opt-${f.step}-${i}`} label={option} hotkey={String(i + 1)} onPress={() => answer($, option)} />
@@ -405,9 +441,12 @@ export const register: Register = on => {
     return card(
       <Box flexDirection="column" gap={1}>
         {header('better prompt')}
-        <Text dimColor italic>
-          {f.note}
-        </Text>
+        <Box flexDirection="column">
+          <Text dimColor bold>
+            What I improved
+          </Text>
+          <Text dimColor>{f.note}</Text>
+        </Box>
         <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={2} paddingY={1} gap={1}>
           {sections.map((section, i) =>
             section.label === '' ? (

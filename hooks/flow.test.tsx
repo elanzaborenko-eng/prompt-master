@@ -143,23 +143,88 @@ test('reads the chat so it can skip questions the chat already answers', async (
   let calls = 0
   on('session.messages', () => ({
     value: [
-      { role: 'user', text: 'My coach Sam needs a reminder about her doctor visit Friday at 3pm.', toolUses: [] },
-      { role: 'assistant', text: 'Got it, Friday 3pm doctor visit for Sam.', toolUses: [] },
+      { role: 'user', text: 'My mom Irina needs a reminder about her doctor visit Friday at 3pm.', toolUses: [] },
+      { role: 'assistant', text: 'Got it, Friday 3pm doctor visit for Irina.', toolUses: [] },
     ] as never,
   }))
   on('model.complete', (_, e) => {
     calls += 1
     sent.push({ system: String(e.system), prompt: String(e.prompt) })
-    return { value: { isAnswered: true, text: calls === 1 ? '{"goal":"text Sam","known":"doctor Friday 3pm","questions":[]}' : REWRITE, usage: USAGE } as never }
+    return { value: { isAnswered: true, text: calls === 1 ? '{"goal":"text Irina","known":"doctor Friday 3pm","questions":[]}' : REWRITE, usage: USAGE } as never }
   })
   await $.command.run({ command: 'prompt-master', args: 'send her a text about it on iMessage' } as never)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await waitFor(async () => (await band.find({ type: 'Button', key: 'use' })) !== undefined)).toBe(true)
   // Both the question step and the rewrite saw the chat.
-  expect(sent[0]?.prompt).toContain('PERSON: My coach Sam needs a reminder')
+  expect(sent[0]?.prompt).toContain('PERSON: My mom Irina needs a reminder')
   expect(sent[0]?.prompt).toContain('CLAUDE: Got it, Friday 3pm')
-  expect(sent[1]?.prompt).toContain('Sam')
+  expect(sent[1]?.prompt).toContain('Irina')
   // No questions were asked, it went straight to the result.
   expect(await band.find({ type: 'Button', key: 'skip-0' })).toBeUndefined()
   await band.unmount()
+})
+
+test('first message of a new chat: shows why, asks every question it needs, and the new sections', async ($, on) => {
+  let calls = 0
+  const many = JSON.stringify({
+    goal: 'a business plan',
+    questions: Array.from({ length: 30 }, (_, i) => ({ question: `Question number ${i + 1}?`, why: 'Sets the depth', options: ['A', 'B', 'C'] })),
+  })
+  const rich = `CHANGES:
+- Added the goal so Claude knows why
+- Split the work into steps
+---
+Role: You are a startup advisor.
+Goal: Win a small bank loan.
+Task: Write a one-page business plan.
+Steps:
+1. Summarize the idea
+2. List the costs
+Context: A dog store.
+Requirements: No invented numbers.
+Format: One page, plain headings.
+Quality check: Every number comes from me.`
+  on('model.complete', () => {
+    calls += 1
+    return { value: { isAnswered: true, text: calls === 1 ? many : rich, usage: USAGE } as never }
+  })
+  on('session.messages', () => ({ value: [] as never }))
+  const out = await $.command.run({ command: 'prompt-master', args: 'business plan for my store' } as never)
+  expect(out.isTextDisplayOnly).toBe(true)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await waitFor(async () => (await band.find({ type: 'Text', text: /question 1 of 25/ })) !== undefined)).toBe(true)
+  expect((await band.find({ type: 'Text', text: /Why it helps: Sets the depth/ })) !== undefined).toBe(true)
+  for (let i = 0; i < 25; i++) await band.press({ key: `skip-${i}` })
+  expect(await waitFor(async () => (await band.find({ type: 'Button', key: 'use' })) !== undefined)).toBe(true)
+  for (const label of ['Goal', 'Steps', 'Requirements']) {
+    expect((await band.find({ type: 'Text', text: new RegExp(`^${label}$`) })) !== undefined).toBe(true)
+  }
+  expect((await band.find({ type: 'Text', text: /• Split the work into steps/ })) !== undefined).toBe(true)
+  await band.unmount()
+})
+
+test('a rule line inside the prompt is kept, and notes without a separator stay out of the prompt', async ($, on) => {
+  const filled: string[] = []
+  let calls = 0
+  const replies = [
+    '{"goal":"x","questions":[]}',
+    'Role: You are an editor.\n---\nTask: Keep this line.',
+    '{"goal":"x","questions":[]}',
+    'CHANGES:\n- Added a role\nRole: You are an editor.\nTask: Tidy it.',
+  ]
+  on('model.complete', () => ({ value: { isAnswered: true, text: replies[calls++] ?? '', usage: USAGE } as never }))
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+  on('ui.toast', () => ({ value: undefined as never }))
+  for (let round = 0; round < 2; round++) {
+    await $.command.run({ command: 'prompt-master', args: 'tidy my essay' } as never)
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await waitFor(async () => (await band.find({ type: 'Button', key: 'use' })) !== undefined)).toBe(true)
+    await band.press({ key: 'use' })
+    await band.unmount()
+  }
+  expect(filled[0]).toBe('Role: You are an editor.\n---\nTask: Keep this line.')
+  expect(filled[1]).toBe('Role: You are an editor.\nTask: Tidy it.')
 })

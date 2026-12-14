@@ -1,4 +1,4 @@
-export type PmQuestion = { question: string; options: string[] }
+export type PmQuestion = { question: string; why?: string; options: string[] }
 export type PmAnswer = { question: string; answer: string }
 export type PmPhase = 'idle' | 'thinking' | 'asking' | 'writing' | 'result' | 'editing' | 'error'
 export type PmFlow = {
